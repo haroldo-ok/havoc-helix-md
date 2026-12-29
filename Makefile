@@ -1,14 +1,43 @@
-DK ?= $(HOME)/.devkitsms
-CF = -mz80 -I$(DK)/include --peep-file $(DK)/include/peep-rules.txt --opt-code-speed --max-allocs-per-node 20000
-SRC = main stream sound data
-all: havoc_helix.sms
-src/data.c: tools/build.py tools/track.py tools/cars.py tools/art.py tools/font.py tools/encode.py tools/enc.c tools/rast.c tools/music.py
-	cd tools && gcc -O3 -march=native -ffast-math -shared -fPIC -o librast.so rast.c -lm && gcc -O3 -march=native -DFL=1 -shared -fPIC -o libenc.so enc.c && python3 build.py
-gen/%.rel: src/%.c src/data.c src/game.h
-	sdcc -c $(CF) $< -o $@
-havoc_helix.sms: $(SRC:%=gen/%.rel) tools/mkrom.py
-	cp $(DK)/lib/crt0_sms.rel $(DK)/lib/SMSlib.lib gen/
-	cd gen && sdcc -o game.ihx -mz80 --no-std-crt0 --data-loc 0xC000 crt0_sms.rel $(SRC:%=%.rel) SMSlib.lib
-	cd gen && $(DK)/bin/ihx2sms game.ihx code.sms && python3 ../tools/mkrom.py code.sms bank_data.bin ../havoc_helix.sms
-test: havoc_helix.sms
-	$(DK)/bin/smstest havoc_helix.sms tests/playtest.txt
+# SGDK project Makefile.
+#
+# SGDK's makefile.gen does all the work: it discovers src/**/*.c, res/**/*.res,
+# runs rescomp, compiles for m68k, links, and emits out/rom.bin (the ELF is
+# out/release/rom.out and a symbol map out/release/symbol.txt).
+#
+# Usage:
+#   export GDK=/opt/sgdk          # or wherever SGDK lives (docker image sets this)
+#   make            -> out/rom.bin        (release: -O3 -flto)
+#   make debug      -> out/rom.bin        (-O1 -ggdb, asserts, KDebug/KLog)
+#   make asm        -> release + .lst assembly listings
+#   make clean      -> wipe out/   (do this after changing a shared struct layout
+#                                   or any SGDK header: makefile.gen tracks your
+#                                   own headers but not $GDK/inc, nor headers
+#                                   newly nested inside other headers, and stale
+#                                   objects built against an old layout cause
+#                                   "impossible" crashes)
+#
+# Inject a define for one build (the flag below is appended, not replaced):
+#   make EXTRA_FLAGS=-DSELFTEST
+
+GDK ?= /opt/sgdk
+
+# Must be set BEFORE the include: makefile.gen folds EXTRA_FLAGS into
+# DEFAULT_FLAGS with a simply-expanded (:=) assignment, so a later value is
+# silently ignored.
+#
+# -fno-store-merging: GCC (verified on 13.3, -O3 -m68000) merges adjacent byte
+# stores into one word store, e.g. two u8 struct fields at offsets 11 and 12
+# become `move.w ...,11(a0)` — a word access at an ODD address, which is an
+# address error on the 68000. Cheap insurance for every project.
+# `override ... +=` appends even when EXTRA_FLAGS comes from the command line.
+override EXTRA_FLAGS += -fno-store-merging -Wno-misleading-indentation
+
+include $(GDK)/makefile.gen
+
+# Safe to set AFTER the include (used inside the link recipe, expanded late).
+# - SGDK's own lib/libgcc.a is built for the 68000. On Linux, common.mk
+#   defaults to -lgcc, which with Debian/Ubuntu's gcc-m68k-linux-gnu is a
+#   68020+ build: its __divsi3 uses instructions that trap on a 68000.
+# - --build-id=none: Linux-target binutils emit .note.gnu.build-id at address 0,
+#   colliding with the 68000 vector table. Harmless with a real m68k-elf toolchain.
+LIBGCC := $(GDK)/lib/libgcc.a -Wl,--build-id=none

@@ -4,12 +4,10 @@ from rast import Mesh
 DS=2.2; HW=7.0
 # palette indices: 0 black(never used in view) 1 sky hi 2 sky mid 3 sky low 4 ground 5 ground patch 6 road A 7 road B
 # 8 rumble A 9 rumble B 10 line 11 struct light 12 struct mid 13 struct dark 14 mountain light 15 mountain dark
-def c(r,g,b):return r|g<<2|b<<4
-THEMES=[
- dict(name='RUST CANYON',sky=[.42,.16,.0],pal=[0,c(1,2,3),c(2,3,3),c(3,3,2),c(3,2,1),c(2,1,0),c(1,1,1),c(2,2,2),c(3,0,0),c(3,3,3),c(3,3,0),c(3,2,0),c(2,1,1),c(1,0,0),c(3,1,0),c(1,1,0)]),
- dict(name='NEON DOCKS',sky=[.42,.16,.0],pal=[0,c(0,0,1),c(1,0,1),c(2,0,2),c(0,1,1),c(0,0,2),c(0,0,0)|c(1,1,1),c(1,1,2),c(3,0,2),c(0,3,3),c(3,3,0),c(1,2,3),c(0,1,2),c(0,0,1),c(1,0,2),c(0,0,0)]),
- dict(name='GLACIER WORKS',sky=[.42,.16,.0],pal=[0,c(0,1,2),c(1,2,3),c(2,3,3),c(3,3,3),c(2,2,3),c(1,1,2),c(1,2,2),c(3,1,0),c(3,3,0),c(3,3,3),c(3,2,1),c(2,1,1),c(1,0,1),c(2,3,3),c(1,1,3)]),
-]
+# materials: 1 sky-tint ice 4 ground 5 ground patch 6/7 road 8/9 rumble 10 line 11/12/13 structure light/mid/dark 14/15 mountain
+# 16 foliage 17 trunk/rust 18 lit window 19 dark glass 20 oil/black 21 neon A 22 neon B 23 water/ice sheet
+LIT=1024;NOFOG=512
+from themes import THEMES
 # segment codes: S n | C n deg | H n dy | L n side | K n dir | J (ramp,gap,land,height) ; flags: 't' tunnel 'g' gates 'o' open edges
 TRACKS=[
  [('S',18,'g'),('C',34,90,''),('S','a',''),('H',22,9,''),('L',50,1,''),('S',10,''),('C',30,60,'o'),('C',26,-60,''),('S',12,'t'),('C',36,90,'t'),
@@ -101,12 +99,13 @@ class Track:
             for k in(-1,1):m.quad(A(k*HW,0),A(k*HW,-.9),B(k*HW,-.9),B(k*HW,0),12)
             if 'o' not in s.FL[i]:                       # barrier walls
                 for k in(-1,1):
-                    m.quad(A(k*HW,0),A(k*HW,1.1),B(k*HW,1.1),B(k*HW,0),11 if k<0 else 12)
+                    m.quad(A(k*HW,0),A(k*HW,1.1),B(k*HW,1.1),B(k*HW,0),((8 if (i//4)%3==0 else 11)|2048|(64 if k<0 else 32)))
             if 't' in s.FL[i]:                           # tunnel ribs/panels
                 c=(11,12) if (i//4)%2 else (12,13)
                 pts=[(-HW,0),(-HW,5.2),(-HW+2.6,7.6),(HW-2.6,7.6),(HW,5.2),(HW,0)]
                 for q in range(5):
-                    a,b=pts[q],pts[q+1];m.quad(A(*a),A(*b),B(*b),B(*a),(c[0],c[1],13,c[1],c[1])[q] if q!=2 else (10 if i%8==0 else 13))
+                    a,b=pts[q],pts[q+1];m.quad(A(*a),A(*b),B(*b),B(*a),((c[0],c[1],13,c[1],c[1])[q]|2048|(64,32,0,0,32)[q]) if q!=2 else (18|LIT if i%4==0 else 13|2048))
+                for k in(-1,1):m.quad(A(k*(HW-.05),2.2),A(k*(HW-.05),2.9),B(k*(HW-.05),2.9),B(k*(HW-.05),2.2),(21 if k<0 else 22)|LIT)
             if 'g' in s.FL[i] and i%9==4 or i==1:        # gates
                 ax=np.array([s.R[i],s.U[i],s.F[i]])
                 for k in(-1,1):m.box(s.at(i,k*(HW+.8),3.6),(1.2,9,1.2),(11,12,11),ax)
@@ -122,6 +121,10 @@ class Track:
             if abs(s.CV[i])>1.6 and i%7==0 and 't' not in s.FL[i]:  # chevron boards on the outside of bends
                 k=-np.sign(s.CV[i]);ax=np.array([s.R[i],s.U[i],s.F[i]])
                 m.box(s.at(i,k*(HW+2.2),2.6),(3.2,2.6,.4),(10,10,10),ax);m.box(s.at(i,k*(HW+2.2),2.6),(1.1,2.6,.6),(8,8,8),ax)
+            if i%16==8 and s.FL[i] in('','g','o') and s.U[i][1]>.86 and abs(s.CV[i])<=1.6:
+                k=1 if (i//16)%2 else -1;ax=np.array([s.R[i],s.U[i],s.F[i]])
+                m.box(s.at(i,k*(HW+.7),3.4),(.35,7,.35),(13,13,13),ax);m.box(s.at(i,k*(HW-.6),6.9),(2.8,.35,.5),(18|LIT,12,18|LIT),ax)
+        s.items(m)
         # ground patches + scenery
         lo=s.P.min(0)-90;hi=s.P.max(0)+90
         def dist(x,z):return np.hypot(s.P[:,0]-x,s.P[:,2]-z).min()
@@ -130,7 +133,7 @@ class Track:
                 x=gx+rs.uniform(-9,9);z=gz+rs.uniform(-9,9);w,d=rs.uniform(6,13,2)
                 m.quad((x-w,0,z-d),(x+w,0,z-d*.6),(x+w*.8,0,z+d),(x-w*.7,0,z+d*.7),5)
                 q=dist(x+17,z+17)
-                if q>15 and rs.rand()<.5:s.prop(m,x+17,z+17,rs,idx,q)
+                if q>17 and rs.rand()<.55:s.prop(m,x+17,z+17,rs,idx,q)
         cen=(lo+hi)/2;rad=np.hypot(*(hi-lo)[[0,2]])*.5+130;k=26
         for a in range(k):
             t=2*np.pi*(a+rs.uniform(-.2,.2))/k;x=cen[0]+rad*np.cos(t);z=cen[2]+rad*np.sin(t);H=rs.uniform(22,75);w=rs.uniform(40,75)
@@ -143,21 +146,114 @@ class Track:
                     o=(q-1)*w*.55;hh=H*rs.uniform(.5,1.3);m.quad((x+tx*(o-14),0,z+tz*(o-14)),(x+tx*(o+14),0,z+tz*(o+14)),(x+tx*(o+14),hh,z+tz*(o+14)),(x+tx*(o-14),hh,z+tz*(o-14)),14 if q%2 else 15)
             else:
                 m.tri((x-tx*w,0,z-tz*w),(x,0,z),ap,14);m.tri((x,0,z),(x+tx*w,0,z+tz*w),ap,15)
-        s.T,s.C=m.arr()
-    def prop(s,m,x,z,rs,idx,q):
-        if idx==0:
-            if rs.rand()<.5:h=rs.uniform(5,16);w=rs.uniform(3,6);m.box((x,h/2,z),(w,h,w),(14,(14,15),15));m.box((x,h,z),(w*1.5,2,w*1.5),(11,(14,15),14))
+        for a in range(18):
+            t=2*np.pi*(a+rs.uniform(-.25,.25))/18;R2=rad+150;x=cen[0]+R2*np.cos(t);z=cen[2]+R2*np.sin(t);H=rs.uniform(70,130)*(1.15 if idx==2 else .9);w=rs.uniform(70,120);tx,tz=-np.sin(t),np.cos(t)
+            if idx==0:
+                f=.6;m.quad((x-tx*w,0,z-tz*w),(x+tx*w*.1,0,z+tz*w*.1),(x+tx*w*.1,H,z+tz*w*.1),(x-tx*w*f,H,z-tz*w*f),14);m.quad((x+tx*w*.1,0,z+tz*w*.1),(x+tx*w,0,z+tz*w),(x+tx*w*f,H,z+tz*w*f),(x+tx*w*.1,H,z+tz*w*.1),15)
+            elif idx==1:
+                for q in range(4):
+                    o=(q-1.5)*w*.5;hh=H*rs.uniform(.4,1.1);g=rs.uniform(12,20);m.quad((x+tx*(o-g),0,z+tz*(o-g)),(x+tx*(o+g),0,z+tz*(o+g)),(x+tx*(o+g),hh,z+tz*(o+g)),(x+tx*(o-g),hh,z+tz*(o-g)),14 if (q+a)%2 else 15)
             else:
-                h=14;m.box((x,h/2,z),(1.2,h,1.2),(12,(12,13),12));m.box((x,h,z),(6,4,6),(11,(11,12),12)) # water tower
+                ap=(x+tx*rs.uniform(-20,20),H,z);m.tri((x-tx*w,0,z-tz*w),(x+tx*w*.1,0,z+tz*w*.1),ap,14);m.tri((x+tx*w*.1,0,z+tz*w*.1),(x+tx*w,0,z+tz*w),ap,15)
+        s.sky(m,idx,cen,rad,rs)
+        s.T,s.C=m.arr()
+    def items(s,m):
+        """road items, modelled as 3D decals: 1 boost pad, 2 repair strip, 3 oil. IT[p]=(type,lane) with lane 64 = road edge"""
+        N=s.N;s.IT=[(0,0)]*N;w=1.75;ok=lambda i:s.FL[i%N] in('','g','t','o')
+        def lay(i,n,ty,x):
+            for k in range(n):s.IT[i+k]=(ty,int(round(x/HW*64)))
+            for k in range(n):
+                p=i+k;q=lambda j,dx,f,y=.13:s.at(j,x+dx,y)*(1-f)+s.at(j+1,x+dx,y)*f
+                if ty==1:
+                    m.quad(q(p,-w,0),q(p,w,0),q(p,w,1),q(p,-w,1),13);m.tri(q(p,-w*.85,.05,.2),q(p,w*.85,.05,.2),q(p,0,.95,.2),10)
+                elif ty==2:
+                    m.quad(q(p,-w,0),q(p,w,0),q(p,w,1),q(p,-w,1),9);m.quad(q(p,-.5,0,.2),q(p,.5,0,.2),q(p,.5,1,.2),q(p,-.5,1,.2),8)
+                    if k==n//2:m.quad(q(p,-w*.8,0,.2),q(p,w*.8,0,.2),q(p,w*.8,1,.2),q(p,-w*.8,1,.2),8)
+                else:
+                    a,b=(w*[.6,1.05,.9,.5][k%4],w*[1.05,.9,.5,.2][k%4]);m.quad(q(p,-a,0),q(p,a,0),q(p,b,1),q(p,-b,1),0)
+        # long boost strips hug the unguarded edge on the outside of open bends: fast, but one slip and you fall
+        i=0
+        while i<N:
+            if s.FL[i]=='o':
+                j=i
+                while j<N and s.FL[j]=='o':j+=1
+                c=np.mean(s.CV[i:j]);a=i+(j-i)//2-6
+                lay(a,min(12,j-a-2),1,-4.6*(np.sign(c) or 1));i=j
+            i+=1
+        seq=[(1,-2.6),(3,1.2),(1,2.8),(2,3.4),(3,-1.4),(1,0.),(3,2.6),(2,-3.4)];k=0;i=26
+        while i<N-12:
+            n={1:4,2:5,3:4}[seq[k%8][0]]
+            if all(ok(i+q) and s.IT[(i+q)%N][0]==0 for q in range(-4,n+4)) and all('o' not in s.FL[(i+q)%N] for q in range(n)):
+                lay(i,n,*seq[k%8]);k+=1;i+=30
+            else:i+=3
+    def prop(s,m,x,z,rs,idx,q):
+        """one piece of roadside scenery; each circuit draws from its own set"""
+        B=lambda dx,y,dz,w,h,d,c:m.box((x+dx,y,z+dz),(w,h,d),c)
+        k=rs.rand()
+        if idx==0:
+            if k<.26:   # stacked rock
+                h=rs.uniform(5,16);w=rs.uniform(3,6);B(0,h/2,0,w,h,w,(14,(14,15),15));B(0,h,0,w*1.5,2,w*1.5,(11,(14,15),14))
+            elif k<.42: # water tower
+                B(-2,6,-2,.7,12,.7,(13,13,13));B(2,6,-2,.7,12,.7,(13,13,13));B(-2,6,2,.7,12,.7,(13,13,13));B(2,6,2,.7,12,.7,(13,13,13));B(0,14,0,6.4,5,6.4,(11,17,17));B(0,14.5,0,6.6,1,6.6,(11,11,11));B(0,17.3,0,4.4,1.6,4.4,(12,12,13))
+            elif k<.70: # cactus
+                h=rs.uniform(7,11);B(0,h/2,0,1.8,h,1.8,(16,16,16));B(-2.2,h*.45,0,2.8,1.4,1.4,(16,16,16));B(-3,h*.62,0,1.4,h*.4,1.4,(16,16,16));B(2,h*.6,0,2.6,1.4,1.4,(16,16,16));B(2.8,h*.78,0,1.4,h*.42,1.4,(16,16,16))
+            elif k<.85: # rock arch
+                B(-6,7,0,4,14,5,(14,(14,15),14));B(6,6,0,5,12,5,(14,(14,15),14));B(0,14,0,18,4,5,(11,(14,15),14))
+            else:       # pump derrick
+                for a,b in((-4,-4),(4,-4),(4,4),(-4,4)):m.tri((x+a-.7,0,z+b),(x+a+.7,0,z+b),(x,20,z),12)
+                B(0,20,0,3,2,3,(8,8,8));B(5,15,0,13,1.5,1.5,(11,12,12));B(11,12,0,2.4,6,2.4,(8,(8,13),13))
         elif idx==1:
-            h=rs.uniform(8,34);w=rs.uniform(5,9);m.box((x,h/2,z),(w,h,w),(12,(12,13),12))
-            for k in range(int(h//7)):m.box((x,4+k*7,z),(w+.3,1.6,w+.3),(10,(8,9) if rs.rand()<.5 else (10,8),9))
+            if k<.55:   # tower block with lit floors
+                h=rs.uniform(8,34);w=rs.uniform(5,9);B(0,h/2,0,w,h,w,(12,(12,13),12));q=(18,21,22)[rs.randint(3)]|LIT;B(0,h+1.2,0,w*.5,2.4,w*.5,(11,12,13));B(0,h+4,0,.5,4,.5,(13,13,13))
+                for f in range(int(h//5)):
+                    if rs.rand()<.8:B(0,3.4+f*5,0,w+.3,1.5,w+.3,(18|LIT,(18|LIT,19),18|LIT))
+                B(w*.36,h*.5,0,w*.34,h*.86,w+.8,(q,q,q)) if rs.rand()<.45 else 0
+            elif k<.72: # harbour crane
+                for a in(-5,5):B(a,10,0,1.6,20,1.6,(11,(11,12),12))
+                B(0,20,0,13,2,3,(11,(11,12),11));B(6,22,0,30,1.8,1.8,(10,10,10));B(17,16,0,.8,11,.8,(12,12,12));B(17,10,0,4,3,3,(8,(8,14),8))
+            elif k<.88: # container stack
+                for f in range(int(rs.uniform(2,5))):c=(8,9,10,12,11)[rs.randint(5)];B(rs.uniform(-1.5,1.5),2+f*3.6,0,11,3.4,4.5,(c,(c,13),c))
+            else:       # neon billboard
+                B(0,5,0,1.4,10,1.4,(12,12,12));B(0,13,0,15,8,1.2,(9,9,13));B(0,13,0,12,5,1.6,(8,8,8));B(0,13,0,7,2,2,(10,10,10))
         else:
-            if rs.rand()<.6:
+            if k<.42:   # pine
                 h=rs.uniform(7,17);w=h*.33
-                for a,b in(((-w,-w),(w,-w)),((w,-w),(w,w)),((w,w),(-w,w)),((-w,w),(-w,-w))):m.tri((x+a[0],0,z+a[1]),(x+b[0],0,z+b[1]),(x,h,z),14 if a[1]+b[0]>0 else 15)
-            else:h=rs.uniform(8,18);m.box((x,h/2,z),(8,h,8),(11,(11,12),12));m.box((x,h+2,z),(3,5,3),(12,(12,13),13))
-CAMBACK=8.0;CAMH=3.6;FOC=112.;W,H=256,144;CX,CY=128.,62.
+                for a,b in(((-w,-w),(w,-w)),((w,-w),(w,w)),((w,w),(-w,w)),((-w,w),(-w,-w))):(m.tri((x+a[0],1.6,z+a[1]),(x+b[0],1.6,z+b[1]),(x,h,z),16|(2048|(64 if a[1]+b[0]>0 else 0))),m.tri((x+a[0]*.42,1.6+(h-1.6)*.58,z+a[1]*.42),(x+b[0]*.42,1.6+(h-1.6)*.58,z+b[1]*.42),(x,h+.4,z),4))
+            elif k<.58: # works tower
+                h=rs.uniform(8,18);B(0,h/2,0,8,h,8,(4,(11,12),12));B(0,h+2,0,3,5,3,(8,(12,13),13));B(0,h*.66,0,8.3,1.4,8.3,(18|LIT,18|LIT,18|LIT));B(0,h*.36,0,8.3,1.4,8.3,(18|LIT,19,18|LIT))
+            elif k<.76: # radar dome on a drum
+                B(0,3,0,9,6,9,(12,(12,13),12));n=8;R=6.5
+                for a in range(n):
+                    t0,t1=2*np.pi*a/n,2*np.pi*(a+1)/n;f=lambda t,r,y:(x+np.cos(t)*r,y,z+np.sin(t)*r);c=(10,4,5,15,15,5,4,10)[a]
+                    m.quad(f(t0,R,6),f(t1,R,6),f(t1,R*.72,11),f(t0,R*.72,11),c);m.tri(f(t0,R*.72,11),f(t1,R*.72,11),(x,13,z),c)
+            else:       # ice crystals
+                for q in range(5):
+                    a=rs.uniform(-6,6);b=rs.uniform(-4,4);h=rs.uniform(7,19);w=rs.uniform(1.4,2.6);tx=rs.uniform(-3,3)
+                    m.tri((x+a-w,0,z+b),(x+a,0,z+b-w),(x+a+tx,h,z+b),23);m.tri((x+a,0,z+b-w),(x+a+w,0,z+b),(x+a+tx,h,z+b),15);m.tri((x+a-w,0,z+b+.3),(x+a+w,0,z+b+.3),(x+a+tx,h,z+b+.3),1)
+    def sky(s,m,idx,cen,rad,rs):
+        """landmarks in the sky: a low sun or moon, plus balloons, an airship or a comet"""
+        def disc(a,R,h,r,c,n=14):
+            p=np.array([cen[0]+R*np.cos(a),h,cen[2]+R*np.sin(a)]);t=np.array([-np.sin(a),0,np.cos(a)]);u=np.array([0,1.,0]);q=[p+(t*np.cos(k*2*np.pi/n)+u*np.sin(k*2*np.pi/n))*r for k in range(n)]
+            for k in range(1,n-1):m.tri(q[0],q[k],q[k+1],c)
+        def ball(p,r,cols,sq=1.):
+            n=8;lv=[(-1,0),(-.5,.8),(.25,1),(.8,.62),(1,0)]
+            for (y0,r0),(y1,r1) in zip(lv,lv[1:]):
+                for a in range(n):
+                    t0,t1=2*np.pi*a/n,2*np.pi*(a+1)/n;f=lambda t,q,y:(p[0]+np.cos(t)*q*r*sq,p[1]+y*r,p[2]+np.sin(t)*q*r)
+                    m.quad(f(t0,r0,y0),f(t1,r0,y0),f(t1,r1,y1),f(t0,r1,y1),cols[a%len(cols)])
+        if idx==0:
+            pass
+            for k in range(4):
+                a=1.3+k*1.6;p=(cen[0]+np.cos(a)*rad*.62,62+k*9,cen[2]+np.sin(a)*rad*.62);ball(p,13,(8,9) if k%2 else (10,8));m.box((p[0],p[1]-18,p[2]),(4,4,4),(13,12,13))
+        elif idx==1:
+            pass
+            for k in range(2):
+                a=.6+k*3;p=(cen[0]+np.cos(a)*rad*.6,70,cen[2]+np.sin(a)*rad*.6);ball(p,11,(11,12),2.6);m.box((p[0],57,p[2]),(16,4,6),(10,8,10))
+        else:
+            pass
+            for k in range(3):
+                a=.4+k*2.1;p=(cen[0]+np.cos(a)*rad*.62,66+k*8,cen[2]+np.sin(a)*rad*.62);ball(p,12,(8,9,10));m.box((p[0],p[1]-17,p[2]),(4,4,4),(13,12,13))
+CAMBACK=8.0;CAMH=3.6;FOC=140.;W,H=320,176;CX,CY=160.,76.
 def cam(t,p):
     """camera for position p (int): behind and above the road at p, in the road's own frame"""
     def lerp(A,x):
@@ -168,3 +264,18 @@ def cam(t,p):
     # keep the car anchor fixed: aim blends chord and tangent
     f=at-base;f/=np.linalg.norm(f);r=np.cross(u,f);r/=np.linalg.norm(r)
     return np.concatenate([base,r,np.cross(f,r),f])
+
+FOG=[(130,280,430),(110,230,380),(130,280,430)]
+GROUND=([0.,-.022,-.055,-.12],[0,4|2<<5|3<<7,4|2<<5|2<<7,4|2<<5|1<<7,4|2<<5])
+def view(t,p,idx,ss=3):
+    from rast import render
+    return render(t.T,t.C,cam(t,p),FOC,CX,CY,W,H,ss,GROUND[0],GROUND[1],FOG[idx])
+SHF=(.60,.80,1.,1.15);FGF=(0,.22,.45,.66)
+def idrgb(theme,alt=False):
+    """RGB of every possible pixel id"""
+    q=theme['alt' if alt else 'day'];M=np.array(q['m'],float);hz=np.array([int(q['sky'][-2][i:i+2],16) for i in(0,2,4)],float)
+    o=np.zeros((512,3))
+    for i in range(512):
+        m=i&31;
+        if m<24:c=np.minimum(M[m]*SHF[i>>5&3],255);f=FGF[i>>7];o[i]=c*(1-f)+hz*f
+    return o
